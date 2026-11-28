@@ -34,9 +34,9 @@ jobs:
       CCACHE_DIR: "${{ github.workspace }}/.ccache"
     steps:
       - name: Check out the naoqi_driver2 repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Fetch/store directory used by ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ inputs.ROS_DISTRO }}-${{ inputs.ROS_REPO }}-${{github.run_id}}
@@ -71,7 +71,7 @@ jobs:
         with:
           required-ros-distributions: ${{ inputs.ROS_DISTRO }}
       - name: Check out the naoqi_driver2 repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: src/naoqi_driver2
       - name: Fetch the dependencies
