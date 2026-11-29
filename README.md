@@ -306,9 +306,10 @@ ros2 action send_goal /naoqi_driver/run_animation naoqi_bridge_msgs/action/RunBe
 ```
 
 Only names under `animations/` are accepted, one goal at a time. Cancelling the
-goal stops the animation within about 0.1 s on NAOqi 2.5 (with
-`ALBehaviorManager.stopBehavior` as a fallback); the arms stay where they
-stopped, so send them to a rest pose on `/joint_angles` if needed. List the
+goal stops the animation with `ALBehaviorManager.stopBehavior`, within about
+0.1 s on NAOqi 2.5 (cancelling the future of `ALAnimationPlayer.run` does not
+reach NAOqi 2.5 from this driver); the arms stay where they stopped, so send
+them to a rest pose on `/joint_angles` if needed. List the
 animations with `ALBehaviorManager.getInstalledBehaviors()` on the robot.
 
 ### Move around

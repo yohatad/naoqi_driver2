@@ -50,7 +50,8 @@ inline std::string validateAnimationName(const std::string & name)
  * The animation action server, naoqi_driver/run_animation
  * (naoqi_bridge_msgs/RunBehavior, goal.behavior = animation name, for example
  * "animations/Stand/Gestures/Explain_1"). Plays it with ALAnimationPlayer.run;
- * a cancel stops it. One goal at a time; destroying the handle stops it too.
+ * a cancel stops it (ALBehaviorManager.stopBehavior, about 0.1 s). One goal at
+ * a time; destroying the handle stops it too.
  */
 std::unique_ptr<ActionHandle>
 createRunAnimationServer(rclcpp::Node * node, qi::SessionPtr session);

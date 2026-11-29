@@ -366,9 +366,9 @@ private:
 };
 
 /**
- * ALAnimationPlayer as measured on NAOqi 2.5: run() plays for duration_ms, and
- * cancelling its future stops the animation. With honour_cancel false the
- * animation ignores the cancel and only ALBehaviorManager.stopBehavior ends it.
+ * ALAnimationPlayer: run() plays for duration_ms. With honour_cancel false, as
+ * NAOqi 2.5 behaves for this driver's libqi, cancelling the future of run()
+ * does nothing and only ALBehaviorManager.stopBehavior ends the animation.
  */
 class FakeAnimationPlayer
 {

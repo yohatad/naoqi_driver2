@@ -1,5 +1,6 @@
-// The run_animation action against the fake NAOqi, whose ALAnimationPlayer stops when
-// the future of run() is cancelled, as measured on NAOqi 2.5.
+// The run_animation action against the fake NAOqi. On NAOqi 2.5 a cancelled future of
+// ALAnimationPlayer.run does not stop the animation for this driver (measured on Pepper);
+// ALBehaviorManager.stopBehavior does, and the action relies on it.
 
 #include <chrono>
 #include <memory>
@@ -121,19 +122,21 @@ TEST_F(AnimationTest, CancelStopsTheAnimation)
   EXPECT_LT(std::chrono::steady_clock::now() - start, 1s) << "the animation did not stop";
   EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::CANCELED);
   EXPECT_EQ(fake_.log.count("ALAnimationPlayer.cancel()"), 1u);
-  EXPECT_EQ(fake_.log.count("ALBehaviorManager.stopBehavior("), 0u);
 }
 
-TEST_F(AnimationTest, StopBehaviorEndsAnAnimationThatIgnoresTheCancel)
+TEST_F(AnimationTest, CancelStopsAnAnimationThatIgnoresTheCancelledFuture)
 {
+  // NAOqi 2.5 as seen from the driver: the stop must not wait for the future.
   fake_.animation_player->duration_ms->store(10000);
   fake_.animation_player->honour_cancel->store(false);
   auto goal = play(kExplain);
   ASSERT_TRUE(goal);
   ASSERT_TRUE(fake_.log.waitFor("ALAnimationPlayer.run("));
   auto result = client_->async_get_result(goal);
+  const auto start = std::chrono::steady_clock::now();
   client_->async_cancel_goal(goal);
   ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 500ms) << "waited before stopping";
   EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::CANCELED);
   EXPECT_EQ(
     fake_.log.count(std::string("ALBehaviorManager.stopBehavior(") + kExplain + ")"), 1u);
@@ -142,12 +145,14 @@ TEST_F(AnimationTest, StopBehaviorEndsAnAnimationThatIgnoresTheCancel)
 TEST_F(AnimationTest, ShutdownStopsTheAnimation)
 {
   fake_.animation_player->duration_ms->store(10000);
+  fake_.animation_player->honour_cancel->store(false);
   auto goal = play(kExplain);
   ASSERT_TRUE(goal);
   ASSERT_TRUE(fake_.log.waitFor("ALAnimationPlayer.run("));
   stopSpinning();
   const auto start = std::chrono::steady_clock::now();
   server_.reset();
-  EXPECT_LT(std::chrono::steady_clock::now() - start, 2s) << "the animation did not stop";
-  EXPECT_EQ(fake_.log.count("ALAnimationPlayer.cancel()"), 1u);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, 1s) << "the animation did not stop";
+  EXPECT_EQ(
+    fake_.log.count(std::string("ALBehaviorManager.stopBehavior(") + kExplain + ")"), 1u);
 }

@@ -47,28 +47,26 @@ struct AnimationState
 };
 
 /**
- * Stops a running animation. On NAOqi 2.5, cancelling the future of
- * ALAnimationPlayer.run stops the motion within about 0.1 s (measured on
- * Pepper, 2026-11-29). ALBehaviorManager.stopBehavior is the fallback for an
- * animation that does not end after the cancel. The arms stay where they
+ * Stops a running animation with ALBehaviorManager.stopBehavior, which ends it
+ * within about 0.1 s on NAOqi 2.5. Cancelling the future of ALAnimationPlayer.run
+ * is not enough there: it stops the animation from a session on the robot, but
+ * from this driver's libqi the cancel does not reach NAOqi 2.5, and the
+ * animation played on (measured on Pepper, 2026-11-29). The future is still
+ * cancelled, for NAOqi versions where that works. The arms stay where they
  * stopped; returning them to a rest pose is the caller's choice.
  */
 void stopAnimation(
   AnimationState & state, qi::Future<void> & running, const std::string & name)
 {
   running.cancel();
-  if (running.wait(1000) != qi::FutureState_Running) {
-    return;
-  }
-  RCLCPP_WARN(
-    state.logger, "run_animation: %s did not stop on cancel; stopping the behavior",
-    name.c_str());
   try {
     state.session->service("ALBehaviorManager").value().call<void>("stopBehavior", name);
   } catch (const std::exception & e) {
     RCLCPP_WARN(state.logger, "run_animation: stopBehavior(%s): %s", name.c_str(), e.what());
   }
-  running.wait(1000);
+  if (running.wait(2000) == qi::FutureState_Running) {
+    RCLCPP_WARN(state.logger, "run_animation: %s did not stop", name.c_str());
+  }
 }
 
 rclcpp_action::GoalResponse handleGoal(
