@@ -365,6 +365,76 @@ private:
   std::shared_ptr<FakeVoice> voice_;
 };
 
+/**
+ * ALAnimationPlayer as measured on NAOqi 2.5: run() plays for duration_ms, and
+ * cancelling its future stops the animation. With honour_cancel false the
+ * animation ignores the cancel and only ALBehaviorManager.stopBehavior ends it.
+ */
+class FakeAnimationPlayer
+{
+public:
+  explicit FakeAnimationPlayer(CallLog & log)
+  : log_(log) {}
+
+  qi::Future<void> run(const std::string & name)
+  {
+    log_.add("ALAnimationPlayer.run(" + name + ")");
+    auto honour = honour_cancel;
+    qi::Promise<void> promise(
+      [this, honour](qi::Promise<void> & p) {
+        log_.add("ALAnimationPlayer.cancel()");
+        if (*honour) {
+          p.setCanceled();
+        }
+      });
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      playing_ = promise;
+    }
+    qi::Promise<void> done = promise;
+    qi::asyncDelay(
+      [done]() mutable {done.setValue(nullptr);},
+      qi::MilliSeconds(duration_ms->load())).then([](qi::Future<void>) {});
+    return promise.future();
+  }
+
+  /** What ALBehaviorManager.stopBehavior does to a running animation. */
+  void stop()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    try {
+      playing_.setValue(nullptr);
+    } catch (const std::exception &) {
+      // already finished
+    }
+  }
+
+  std::shared_ptr<std::atomic<int>> duration_ms = std::make_shared<std::atomic<int>>(200);
+  std::shared_ptr<std::atomic<bool>> honour_cancel = std::make_shared<std::atomic<bool>>(true);
+
+private:
+  CallLog & log_;
+  std::mutex mutex_;
+  qi::Promise<void> playing_;
+};
+
+/** ALBehaviorManager: only stopBehavior, which ends the fake animation. */
+class FakeBehaviorManager
+{
+public:
+  FakeBehaviorManager(CallLog & log, boost::shared_ptr<FakeAnimationPlayer> player)
+  : log_(log), player_(std::move(player)) {}
+  void stopBehavior(const std::string & name)
+  {
+    log_.add("ALBehaviorManager.stopBehavior(" + name + ")");
+    player_->stop();
+  }
+
+private:
+  CallLog & log_;
+  boost::shared_ptr<FakeAnimationPlayer> player_;
+};
+
 /** A service whose only method records "<name>.stopAll()". */
 class FakeStoppable
 {
@@ -394,6 +464,8 @@ QI_REGISTER_OBJECT(
 QI_REGISTER_OBJECT(naoqi_test::FakeTextToSpeech, say, stopAll);
 QI_REGISTER_OBJECT(naoqi_test::FakeAnimatedSpeech, say);
 QI_REGISTER_OBJECT(naoqi_test::FakeStoppable, stopAll);
+QI_REGISTER_OBJECT(naoqi_test::FakeAnimationPlayer, run);
+QI_REGISTER_OBJECT(naoqi_test::FakeBehaviorManager, stopBehavior);
 
 namespace naoqi_test
 {
@@ -418,6 +490,10 @@ public:
       "ALAnimatedSpeech", boost::make_shared<FakeAnimatedSpeech>(log, voice)).value();
     session->registerService(
       "ALAudioPlayer", boost::make_shared<FakeStoppable>(log, "ALAudioPlayer")).value();
+    session->registerService("ALAnimationPlayer", animation_player).value();
+    session->registerService(
+      "ALBehaviorManager",
+      boost::make_shared<FakeBehaviorManager>(log, animation_player)).value();
   }
 
   ~FakeNaoqi()
@@ -431,6 +507,7 @@ public:
     std::lock_guard<std::mutex> lock(kept_mutex);
     kept->push_back(session);
     kept->push_back(memory);
+    kept->push_back(animation_player);
   }
 
   FakeNaoqi(const FakeNaoqi &) = delete;
@@ -439,6 +516,8 @@ public:
   CallLog log;
   std::shared_ptr<FakeVoice> voice = std::make_shared<FakeVoice>();
   boost::shared_ptr<FakeMemory> memory = boost::make_shared<FakeMemory>(log);
+  boost::shared_ptr<FakeAnimationPlayer> animation_player =
+    boost::make_shared<FakeAnimationPlayer>(log);
   qi::SessionPtr session;
 };
 

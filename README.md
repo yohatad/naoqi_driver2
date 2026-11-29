@@ -295,6 +295,22 @@ ros2 topic pub --once /joint_angles naoqi_bridge_msgs/JointAnglesWithSpeed "{hea
 
 You can see the published message with `ros2 topic echo /joint_angles`
 
+### Play a gesture
+
+`naoqi_driver/run_animation` (`naoqi_bridge_msgs/action/RunBehavior`) plays an
+animation from the robot's library with `ALAnimationPlayer`, for example
+co-speech gestures for speech synthesised outside NAOqi:
+
+```sh
+ros2 action send_goal /naoqi_driver/run_animation naoqi_bridge_msgs/action/RunBehavior "{behavior: 'animations/Stand/Gestures/Explain_1'}"
+```
+
+Only names under `animations/` are accepted, one goal at a time. Cancelling the
+goal stops the animation within about 0.1 s on NAOqi 2.5 (with
+`ALBehaviorManager.stopBehavior` as a fallback); the arms stay where they
+stopped, so send them to a rest pose on `/joint_angles` if needed. List the
+animations with `ALBehaviorManager.getInstalledBehaviors()` on the robot.
+
 ### Move around
 
 Check that you can move the robot by publishing on `cmd_vel`. Publish

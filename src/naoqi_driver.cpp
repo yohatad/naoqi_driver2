@@ -109,6 +109,7 @@
 #include "actions/listen.hpp"
 #include "actions/speech.hpp"
 #include "actions/led.hpp"
+#include "actions/animation.hpp"
 #include "actions/audio_player.hpp"
 
 /*
@@ -226,6 +227,7 @@ void Driver::run()
   actions.push_back(action::createSpeechWithFeedbackServer(this, session_));
   actions.push_back(action::createAudioPlayerServers(this, session_));
   actions.push_back(action::createRunLedServer(this, session_));
+  actions.push_back(action::createRunAnimationServer(this, session_));
 
   // A single iteration will propagate registrations, etc...
   rosIteration();

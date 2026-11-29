@@ -91,6 +91,7 @@ set(
   ACTIONS_SRC
   src/actions/listen.cpp
   src/actions/led.cpp
+  src/actions/animation.cpp
   src/actions/speech.cpp
   src/actions/audio_player.cpp
 )
@@ -259,6 +260,7 @@ if(BUILD_TESTING)
   naoqi_driver_add_test(test_driver_shutdown)
   naoqi_driver_add_test(test_heartbeat)
   naoqi_driver_add_test(test_speech)
+naoqi_driver_add_test(test_animation)
   naoqi_driver_add_test(test_clock_offset)
   naoqi_driver_add_test(test_recording)
   naoqi_driver_add_test(test_imu)
