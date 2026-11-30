@@ -106,7 +106,8 @@ private:
   double max_angular_speed_ = 0.0;  // rad/s, 0 = no cap
 
   // --- proximity backstop ---
-  bool proximity_enabled_ = false;
+  bool proximity_enabled_ = false;   // laser and sonar zones (proximity_guard)
+  bool bumper_enabled_ = false;      // bumper full stop (bumper_guard)
   safety::Zones zones_;
   double source_timeout_ = 1.0;         // s before a reading stops counting
   std::shared_ptr<safety::BumperLatch> bumper_latch_;

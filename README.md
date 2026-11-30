@@ -255,6 +255,12 @@ resumes the robot under Nav2. While a switch is still down, the refusal and
 the `naoqi_driver: proximity backstop` diagnostic name it (`still pressed:
 LEFT`): a stuck switch, debris, or Pepper still leaning on something.
 
+The bumper stop and the laser/sonar stop are switched separately, both on by
+default: `bumper_guard: false` turns off the bumper stop (and removes
+`clear_bumper`), and `proximity_guard: false` turns off only the laser and
+sonar zones (`proximity_stop_range`, `proximity_slow_range`), leaving the
+bumper stop on.
+
 ## Check that the node is running correctly
 
 Check that the driver is connected:

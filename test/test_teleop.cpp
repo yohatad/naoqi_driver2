@@ -9,9 +9,11 @@
 
 #include <geometry_msgs/msg/twist.hpp>
 #include <gtest/gtest.h>
+#include <naoqi_bridge_msgs/msg/bumper.hpp>
 #include <naoqi_bridge_msgs/msg/joint_angles_trajectory.hpp>
 #include <naoqi_bridge_msgs/msg/joint_angles_with_speed.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/laser_scan.hpp>
 
 #include "fake_naoqi.hpp"
 #include "subscribers/teleop.hpp"
@@ -165,4 +167,83 @@ TEST_F(TeleopTest, NaoqiErrorsAreLoggedNotLost)
     executor_.spin_some(10ms);
   }
   EXPECT_TRUE(logs.contains("ALMotion.setAngles failed: Unknown joint: BadJoint"));
+}
+
+// proximity_guard (laser and sonar) and bumper_guard (bumper full stop) are
+// separate switches. node_ is shared by the suite, so each test puts the
+// defaults back.
+class TeleopGuardTest : public TeleopTest
+{
+protected:
+  void TearDown() override
+  {
+    setGuards(true, true);
+    TeleopTest::TearDown();
+  }
+
+  void setGuards(bool proximity, bool bumper)
+  {
+    node_->set_parameter(rclcpp::Parameter("proximity_guard", proximity));
+    node_->set_parameter(rclcpp::Parameter("bumper_guard", bumper));
+    teleop_->reset(node_.get());
+    bumper_pub_ = node_->create_publisher<naoqi_bridge_msgs::msg::Bumper>("/bumper", 50);
+    laser_pub_ = node_->create_publisher<sensor_msgs::msg::LaserScan>(
+      "/laser", rclcpp::SensorDataQoS());
+    spin_for(300ms);  // let the new subscriptions match
+  }
+
+  void pressBumper()
+  {
+    naoqi_bridge_msgs::msg::Bumper b;
+    b.bumper = naoqi_bridge_msgs::msg::Bumper::RIGHT;
+    b.state = naoqi_bridge_msgs::msg::Bumper::STATE_PRESSED;
+    bumper_pub_->publish(b);
+    spin_for(200ms);
+  }
+
+  /** A scan with every forward beam at 0.2 m: inside any stop zone. */
+  void obstacleAhead()
+  {
+    sensor_msgs::msg::LaserScan scan;
+    scan.angle_min = -0.5f;
+    scan.angle_increment = 0.1f;
+    scan.range_min = 0.1f;
+    scan.range_max = 3.0f;
+    scan.ranges.assign(11, 0.2f);
+    laser_pub_->publish(scan);
+    spin_for(200ms);
+  }
+
+  rclcpp::Publisher<naoqi_bridge_msgs::msg::Bumper>::SharedPtr bumper_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr laser_pub_;
+};
+
+TEST_F(TeleopGuardTest, BumperStillStopsWithTheProximityGuardOff)
+{
+  setGuards(false, true);
+  pressBumper();
+  twist_pub_->publish(twist(0.1, 0.0, 0.2));
+  EXPECT_TRUE(spin_until_call("move(0,0,0)"));
+  EXPECT_EQ(fake_.log.count("move(0.1"), 0u);
+}
+
+TEST_F(TeleopGuardTest, BumperGuardOffLetsCommandsThrough)
+{
+  setGuards(true, false);
+  pressBumper();
+  twist_pub_->publish(twist(0.1, 0.0, 0.2));
+  EXPECT_TRUE(spin_until_call("move(0.1,0,0.2)"));
+}
+
+TEST_F(TeleopGuardTest, LaserStopsOnlyWithTheProximityGuardOn)
+{
+  setGuards(true, false);
+  obstacleAhead();
+  twist_pub_->publish(twist(0.1, 0.0, 0.2));
+  EXPECT_TRUE(spin_until_call("move(0,0,0.2)")) << "forward blocked, rotation kept";
+
+  setGuards(false, true);
+  obstacleAhead();
+  twist_pub_->publish(twist(0.1, 0.0, 0.2));
+  EXPECT_TRUE(spin_until_call("move(0.1,0,0.2)"));
 }

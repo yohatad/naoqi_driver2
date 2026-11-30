@@ -24,7 +24,11 @@
     # The laser and sonar gate forward motion only -- rotation is never
     # blocked. A bumper press stops ALL motion (turning too) until
     # `ros2 service call /naoqi_driver/clear_bumper std_srvs/srv/Trigger`.
+    # Two independent switches: proximity_guard is the laser and sonar zones,
+    # bumper_guard the bumper stop, so the zones can be turned off while a
+    # bumper contact still stops the robot.
     proximity_guard: true
+    bumper_guard: true
     proximity_stop_range: 0.35       # m from base_footprint, blocks forward
     proximity_slow_range: 0.60       # m, scales forward by 0.3
     proximity_half_angle: 1.0472     # rad, 60 deg half-arc

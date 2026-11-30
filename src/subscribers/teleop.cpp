@@ -80,10 +80,17 @@ void TeleopSubscriber::reset(rclcpp::Node * node)
   // bumper on a robot driving forward did nothing. It fails quiet when a source
   // is stale, so enabling it with no laser or sonar costs nothing.
   // reset() can run again on the same node; declaring twice throws.
+  // Two switches: proximity_guard is the laser and sonar (stop and slow-down
+  // zones); bumper_guard is the bumper full stop. Separate, so the zones can
+  // be turned off while a bumper contact still stops the robot.
   if (!node->has_parameter("proximity_guard")) {
     node->declare_parameter<bool>("proximity_guard", true);
   }
+  if (!node->has_parameter("bumper_guard")) {
+    node->declare_parameter<bool>("bumper_guard", true);
+  }
   proximity_enabled_ = node->get_parameter("proximity_guard").as_bool();
+  bumper_enabled_ = node->get_parameter("bumper_guard").as_bool();
   zones_.stop_range = helpers::declareNumberParameter(
     node, "proximity_stop_range", zones_.stop_range,
     "Metres from base_footprint; a forward obstacle inside this blocks forward motion");
@@ -110,9 +117,13 @@ void TeleopSubscriber::reset(rclcpp::Node * node)
   sub_bumper_.reset();
   srv_clear_bumper_.reset();
   proximity_timer_.reset();
-  if (proximity_enabled_) {
+  if (proximity_enabled_ || bumper_enabled_) {
     diag_pub_ = node->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "/diagnostics", 10);
+    proximity_timer_ = node->create_wall_timer(
+      std::chrono::milliseconds(100), [this]() {proximityTick();}, callback_group_);
+  }
+  if (proximity_enabled_) {
     // SensorDataQoS is BEST_EFFORT, which matches both reliable and
     // best-effort publishers; a reliable subscription here would silently
     // receive nothing from a best-effort sensor.
@@ -122,6 +133,14 @@ void TeleopSubscriber::reset(rclcpp::Node * node)
     sub_sonar_ = node->create_subscription<sensor_msgs::msg::Range>(
       "/sonar/front", rclcpp::SensorDataQoS(),
       [this](const sensor_msgs::msg::Range::SharedPtr m) {sonarCallback(m);}, options);
+    RCLCPP_INFO(
+      logger_,
+      "proximity backstop ON: stop %.2f m, slow %.2f m, arc +-%.0f deg, min_hits %d",
+      zones_.stop_range, zones_.slow_range, zones_.half_angle * 180.0 / M_PI, zones_.min_hits);
+  } else {
+    RCLCPP_WARN(logger_, "proximity backstop OFF (proximity_guard: false): no laser/sonar stop");
+  }
+  if (bumper_enabled_) {
     // Events are rare but must not be dropped, so this queue is deep.
     sub_bumper_ = node->create_subscription<naoqi_bridge_msgs::msg::Bumper>(
       "/bumper", 50,
@@ -132,14 +151,11 @@ void TeleopSubscriber::reset(rclcpp::Node * node)
         const std_srvs::srv::Trigger::Request::SharedPtr,
         std_srvs::srv::Trigger::Response::SharedPtr res) {clearBumperCallback(res);},
       rmw_qos_profile_services_default, callback_group_);
-    proximity_timer_ = node->create_wall_timer(
-      std::chrono::milliseconds(100), [this]() {proximityTick();}, callback_group_);
     RCLCPP_INFO(
-      logger_,
-      "proximity backstop ON: stop %.2f m, slow %.2f m, arc +-%.0f deg, min_hits %d; "
-      "a bumper press stops all motion until %s",
-      zones_.stop_range, zones_.slow_range, zones_.half_angle * 180.0 / M_PI,
-      zones_.min_hits, srv_clear_bumper_->get_service_name());
+      logger_, "bumper guard ON: a bumper press stops all motion until %s",
+      srv_clear_bumper_->get_service_name());
+  } else {
+    RCLCPP_WARN(logger_, "bumper guard OFF (bumper_guard: false): a bumper press does not stop");
   }
 
   RCLCPP_INFO(
@@ -177,7 +193,7 @@ void TeleopSubscriber::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr
   float vel_y = limited.y;
   float vel_th = limited.theta;
 
-  if (proximity_enabled_) {
+  if (proximity_enabled_ || bumper_enabled_) {
     const safety::Clamp clamp = currentClamp();
     const float was_x = vel_x;
     const float was_y = vel_y;
@@ -318,14 +334,18 @@ safety::Clamp TeleopSubscriber::currentClamp()
   std::lock_guard<std::mutex> lock(proximity_mutex_);
   // A stale source yields no opinion rather than a stop: this is a backstop,
   // and the primary chain already fails safe on sensor loss.
+  // Each source only counts while its own guard is on.
   safety::Level worst = safety::Level::kClear;
-  if (laser_stamp_ > 0.0 && now_s - laser_stamp_ <= source_timeout_) {
-    worst = std::max(worst, laser_level_);
+  if (proximity_enabled_) {
+    if (laser_stamp_ > 0.0 && now_s - laser_stamp_ <= source_timeout_) {
+      worst = std::max(worst, laser_level_);
+    }
+    if (sonar_stamp_ > 0.0 && now_s - sonar_stamp_ <= source_timeout_) {
+      worst = std::max(worst, sonar_level_);
+    }
   }
-  if (sonar_stamp_ > 0.0 && now_s - sonar_stamp_ <= source_timeout_) {
-    worst = std::max(worst, sonar_level_);
-  }
-  return safety::combine(worst, bumper_latch_->clamp());
+  return safety::combine(
+    worst, bumper_enabled_ ? bumper_latch_->clamp() : safety::Clamp{});
 }
 
 void TeleopSubscriber::proximityTick()
