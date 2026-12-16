@@ -38,7 +38,11 @@ struct SpeechState
  */
 void stopSpeaking(const SpeechState & state)
 {
-  state.session->service("ALTextToSpeech").value().call<void>("stopAll");
+  try {
+    state.session->service("ALTextToSpeech").value().call<void>("stopAll");
+  } catch (const std::exception & e) {
+    RCLCPP_WARN(state.logger, "Failed to stop speech: %s", e.what());
+  }
 }
 
 rclcpp_action::GoalResponse handleGoal(
@@ -71,11 +75,7 @@ rclcpp_action::CancelResponse handleCancel(
   RCLCPP_INFO(state->logger, "Received cancel request for %s", goal_id.c_str());
 
   state->cancel_requested = true;
-  try {
-    stopSpeaking(*state);
-  } catch (const std::exception & e) {
-    RCLCPP_WARN(state->logger, "Failed to stop speech: %s", e.what());
-  }
+  stopSpeaking(*state);
 
   return rclcpp_action::CancelResponse::ACCEPT;
 }
@@ -133,7 +133,15 @@ void handleAccepted(
         !state->worker.stopping())
         {
           std::map<std::string, std::string> config{{"bodyLanguageMode", mode}};
-          animated_speech_service.call<void>("say", text_to_say, config);
+          auto speech = animated_speech_service.async<void>("say", text_to_say, config);
+          // A stop that arrives before the voice starts has no effect: repeat it
+          // until say() returns.
+          while (speech.wait(200 /*ms*/) == qi::FutureState_Running) {
+            if (state->cancel_requested || state->worker.stopping()) {
+              stopSpeaking(*state);
+            }
+          }
+          speech.value();  // throws if say() failed
         }
 
         // Check result
@@ -147,6 +155,7 @@ void handleAccepted(
             goal_id.c_str());
         } else if (state->cancel_requested || goal_handle->is_canceling()) {
           result->success = false;
+          waitUntilCanceling(*goal_handle, state->worker);
           goal_handle->canceled(result);
           RCLCPP_INFO(state->logger, "Speech cancelled: %s", goal_id.c_str());
         } else if (goal_handle->is_executing()) {
@@ -193,11 +202,7 @@ createSpeechWithFeedbackServer(rclcpp::Node * node, qi::SessionPtr session)
         speaking = static_cast<bool>(state->current_goal);
       }
       if (speaking) {
-        try {
-          stopSpeaking(*state);
-        } catch (const std::exception & e) {
-          RCLCPP_WARN(state->logger, "Failed to stop speech on shutdown: %s", e.what());
-        }
+        stopSpeaking(*state);
       }
       state->worker.join();
     });

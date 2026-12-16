@@ -284,9 +284,7 @@ rclcpp_action::CancelResponse handleCancel(
     [state, goal_handle]
     {
       try {
-        for (int i = 0; i < 100 && !goal_handle->is_canceling() && !state->worker.stopping(); ++i) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        waitUntilCanceling(*goal_handle, state->worker);
         goal_handle->canceled(std::make_shared<Listen::Result>());
       } catch (const std::exception & e) {
         RCLCPP_ERROR(

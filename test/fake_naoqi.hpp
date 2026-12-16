@@ -15,6 +15,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -303,9 +304,10 @@ private:
 class FakeVoice
 {
 public:
-  /** Speaks for duration_ms, or until stop(). */
+  /** Speaks for duration_ms, or until stop(); a stop() during start_delay_ms is lost. */
   void speak()
   {
+    std::this_thread::sleep_for(std::chrono::milliseconds(start_delay_ms.load()));
     std::unique_lock<std::mutex> lock(mutex_);
     stopped_ = false;
     cv_.wait_until(
@@ -323,6 +325,7 @@ public:
   }
 
   std::atomic<int> duration_ms{200};
+  std::atomic<int> start_delay_ms{0};
 
 private:
   std::mutex mutex_;

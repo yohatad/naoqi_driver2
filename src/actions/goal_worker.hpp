@@ -18,6 +18,7 @@
 #define GOAL_WORKER_HPP
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -106,6 +107,19 @@ private:
   std::vector<Entry> threads_;
   std::atomic<bool> stopping_{false};
 };
+
+/**
+ * @brief Waits, at most 1 s, until ROS has marked a goal as canceling. That happens
+ * only after the cancel callback has returned ACCEPT, and canceled() throws before it.
+ * Call it on the goal's thread, never in the cancel callback.
+ */
+template<typename GoalHandleT>
+void waitUntilCanceling(const GoalHandleT & goal_handle, const GoalWorker & worker)
+{
+  for (int i = 0; i < 1000 && !goal_handle.is_canceling() && !worker.stopping(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
 
 /**
  * @brief Owns an action server (or a group of servers and services) and, when

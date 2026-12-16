@@ -88,7 +88,21 @@ TEST_F(SpeechTest, CancelStopsTheSpeech)
   ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
   EXPECT_LT(std::chrono::steady_clock::now() - start, 3s) << "the speech did not stop";
   EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::CANCELED);
-  EXPECT_EQ(fake_.log.count("ALTextToSpeech.stopAll()"), 1u);
+  EXPECT_GE(fake_.log.count("ALTextToSpeech.stopAll()"), 1u);
+}
+
+// NAOqi ignores a stop that arrives before the voice starts.
+TEST_F(SpeechTest, CancelBeforeTheVoiceStartsStopsTheSpeech)
+{
+  fake_.voice->duration_ms = 10000;
+  fake_.voice->start_delay_ms = 100;
+  auto goal = say("a long sentence");
+  ASSERT_TRUE(goal);
+  ASSERT_TRUE(fake_.log.waitFor("ALAnimatedSpeech.say("));
+  auto result = client_->async_get_result(goal);
+  client_->async_cancel_goal(goal);
+  ASSERT_EQ(result.wait_for(5s), std::future_status::ready) << "the speech did not stop";
+  EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::CANCELED);
 }
 
 TEST_F(SpeechTest, ShutdownStopsTheSpeech)
@@ -101,5 +115,5 @@ TEST_F(SpeechTest, ShutdownStopsTheSpeech)
   const auto start = std::chrono::steady_clock::now();
   server_.reset();  // what Ctrl+C on the driver does, after stopping the executor
   EXPECT_LT(std::chrono::steady_clock::now() - start, 3s) << "the speech did not stop";
-  EXPECT_EQ(fake_.log.count("ALTextToSpeech.stopAll()"), 1u);
+  EXPECT_GE(fake_.log.count("ALTextToSpeech.stopAll()"), 1u);
 }

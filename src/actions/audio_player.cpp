@@ -240,8 +240,12 @@ void handleAccepted(
           }
 
           if (state->cancel_requested.load() || goal_handle->is_canceling()) {
-            // stopAll was already called in handleCancel; wait for future to settle
-            play_future.wait(500 /*ms*/);
+            // handleCancel has called stopAll; repeat it if playback goes on, as a
+            // stop that arrives before playback starts has no effect.
+            if (play_future.wait(500 /*ms*/) == qi::FutureState_Running) {
+              player.call<void>("stopAll");
+            }
+            waitUntilCanceling(*goal_handle, state->worker);
 
             result->success = true;
             result->status = "cancelled";
