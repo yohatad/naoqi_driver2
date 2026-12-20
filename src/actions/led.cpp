@@ -1,7 +1,9 @@
 #include "led.hpp"
 #include "led_validation.hpp"
 #include <rclcpp/rclcpp.hpp>
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <string>
@@ -16,6 +18,12 @@ namespace action
 {
 namespace
 {
+// How long a finished goal is kept for clients asking for its result. The default, 15 min,
+// piles up thousands of goals under an eye animation.
+constexpr std::chrono::seconds kResultTimeout{10};
+// After a goal's own duration: more than kResultTimeout, as a fade can start late.
+constexpr std::chrono::seconds kRemembered{60};
+
 struct LedState
 {
   LedState(rclcpp::Node * node, qi::SessionPtr session)
@@ -30,6 +38,8 @@ struct LedState
   std::mutex mutex;
   // One goal at a time per target; goals on different targets run together.
   std::map<std::string, std::shared_ptr<RunLedGoalHandle>> running_goals;
+  // IDs of accepted goals, and until when rclcpp_action may still know them (kRemembered).
+  std::map<rclcpp_action::GoalUUID, std::chrono::steady_clock::time_point> accepted_ids;
   GoalWorker worker;  // joined at shutdown; see goal_worker.hpp
 };
 
@@ -56,6 +66,20 @@ rclcpp_action::GoalResponse handleGoal(
       goal_id.c_str(),
       rclcpp_action::to_string(running->second->get_goal_id()).c_str(),
       goal->target.c_str());
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+
+  // Accepting an ID that rclcpp_action still knows throws out of the executor and ends the
+  // driver. Clients that send from several threads do repeat IDs (seen on Pepper).
+  const auto now = std::chrono::steady_clock::now();
+  for (auto it = state->accepted_ids.begin(); it != state->accepted_ids.end(); ) {
+    it = it->second < now ? state->accepted_ids.erase(it) : std::next(it);
+  }
+  const auto until = now + kRemembered +
+    std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+    std::chrono::duration<float>(std::clamp(goal->duration, 0.0f, 3600.0f)));
+  if (!state->accepted_ids.emplace(uuid, until).second) {
+    RCLCPP_WARN(state->logger, "Rejected RunLed request %s: repeated goal ID", goal_id.c_str());
     return rclcpp_action::GoalResponse::REJECT;
   }
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
@@ -191,11 +215,14 @@ createRunLedServer(rclcpp::Node * node, qi::SessionPtr session)
 {
   namespace ph = std::placeholders;
   auto state = std::make_shared<LedState>(node, std::move(session));
+  rcl_action_server_options_t options = rcl_action_server_get_default_options();
+  options.result_timeout.nanoseconds = std::chrono::nanoseconds(kResultTimeout).count();
   auto server = rclcpp_action::create_server<RunLed>(
     node, "naoqi_driver/run_led",
     std::bind(handleGoal, state, ph::_1, ph::_2),
     std::bind(handleCancel, state, ph::_1),
-    std::bind(handleAccepted, state, ph::_1)
+    std::bind(handleAccepted, state, ph::_1),
+    options
   );
   // A fade goal polls stopping() every 100 ms, so joining is quick.
   return std::make_unique<ActionHandle>(server, [state]() {state->worker.shutdown();});

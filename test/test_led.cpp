@@ -136,3 +136,26 @@ TEST_F(LedTest, AFadeThatBlocksIsNotWaitedForTwice)
   EXPECT_GE(took, 950ms);
   EXPECT_LT(took, 1700ms);
 }
+
+// rclcpp_action throws out of spin() when it accepts an ID it still knows.
+TEST_F(LedTest, ARepeatedGoalIdIsRejectedAndTheServerGoesOn)
+{
+  using SendGoal = RunLed::Impl::SendGoalService;
+  auto raw = node_->create_client<SendGoal>("naoqi_driver/run_led/_action/send_goal");
+  ASSERT_TRUE(raw->wait_for_service(5s));
+  auto request = std::make_shared<SendGoal::Request>();
+  request->goal_id.uuid.fill(7);
+  request->goal.mode = RunLed::Goal::MODE_RGB_FADE;
+  request->goal.duration = 0.1f;
+  std::vector<bool> accepted;
+  for (const auto * target : {"FaceLedRight0", "FaceLedLeft0"}) {
+    request->goal.target = target;
+    auto answer = raw->async_send_request(request);
+    ASSERT_EQ(answer.wait_for(5s), std::future_status::ready);
+    accepted.push_back(answer.get()->accepted);
+  }
+  EXPECT_EQ(accepted, (std::vector<bool>{true, false}));
+  auto next = answer(send("FaceLedLeft0", 0.1f));
+  ASSERT_TRUE(next);
+  EXPECT_EQ(resultOf(next), rclcpp_action::ResultCode::SUCCEEDED);
+}
