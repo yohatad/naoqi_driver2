@@ -10,7 +10,10 @@ namespace naoqi
 namespace action
 {
 
-/** The LED action server; destroying the handle stops the running goal. */
+/**
+ * The LED action server. Goals on different targets run together; a goal on a target
+ * that already has one running is rejected. Destroying the handle stops the running goals.
+ */
 std::unique_ptr<ActionHandle>
 createRunLedServer(rclcpp::Node * node, qi::SessionPtr session);
 

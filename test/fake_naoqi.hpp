@@ -438,6 +438,30 @@ private:
   boost::shared_ptr<FakeAnimationPlayer> player_;
 };
 
+/** Like ALLeds; fadeRGB blocks for the fade if fade_blocks is set, as on Pepper. */
+class FakeLeds
+{
+public:
+  explicit FakeLeds(CallLog & log)
+  : log_(log) {}
+  void fadeRGB(const std::string & target, float r, float g, float b, float duration)
+  {
+    std::ostringstream out;
+    out << "ALLeds.fadeRGB(" << target << "," << r << "," << g << "," << b << "," << duration <<
+      ")";
+    log_.add(out.str());
+    if (*fade_blocks) {
+      std::this_thread::sleep_for(std::chrono::duration<float>(duration));
+    }
+  }
+  void off(const std::string & target) {log_.add("ALLeds.off(" + target + ")");}
+
+  std::shared_ptr<std::atomic<bool>> fade_blocks = std::make_shared<std::atomic<bool>>(false);
+
+private:
+  CallLog & log_;
+};
+
 /** A service whose only method records "<name>.stopAll()". */
 class FakeStoppable
 {
@@ -467,6 +491,7 @@ QI_REGISTER_OBJECT(
 QI_REGISTER_OBJECT(naoqi_test::FakeTextToSpeech, say, stopAll);
 QI_REGISTER_OBJECT(naoqi_test::FakeAnimatedSpeech, say);
 QI_REGISTER_OBJECT(naoqi_test::FakeStoppable, stopAll);
+QI_REGISTER_OBJECT(naoqi_test::FakeLeds, fadeRGB, off);
 QI_REGISTER_OBJECT(naoqi_test::FakeAnimationPlayer, run);
 QI_REGISTER_OBJECT(naoqi_test::FakeBehaviorManager, stopBehavior);
 
@@ -493,6 +518,7 @@ public:
       "ALAnimatedSpeech", boost::make_shared<FakeAnimatedSpeech>(log, voice)).value();
     session->registerService(
       "ALAudioPlayer", boost::make_shared<FakeStoppable>(log, "ALAudioPlayer")).value();
+    session->registerService("ALLeds", leds).value();
     session->registerService("ALAnimationPlayer", animation_player).value();
     session->registerService(
       "ALBehaviorManager",
@@ -511,6 +537,7 @@ public:
     kept->push_back(session);
     kept->push_back(memory);
     kept->push_back(animation_player);
+    kept->push_back(leds);
   }
 
   FakeNaoqi(const FakeNaoqi &) = delete;
@@ -521,6 +548,7 @@ public:
   boost::shared_ptr<FakeMemory> memory = boost::make_shared<FakeMemory>(log);
   boost::shared_ptr<FakeAnimationPlayer> animation_player =
     boost::make_shared<FakeAnimationPlayer>(log);
+  boost::shared_ptr<FakeLeds> leds = boost::make_shared<FakeLeds>(log);
   qi::SessionPtr session;
 };
 
