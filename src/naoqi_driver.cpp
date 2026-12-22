@@ -84,6 +84,8 @@
 #include "services/set_language.hpp"
 #include "services/get_language.hpp"
 #include "services/odom_reset.hpp"
+#include "services/output_volume.hpp"
+#include "services/tablet.hpp"
 #include "services/trigger.hpp"
 
 /*
@@ -947,6 +949,12 @@ void Driver::registerDefaultServices()
     std::make_shared<service::OdomResetService>(
       "reset_odometry",
       "/naoqi_driver/reset_odometry", session_) );
+  registerService(
+    std::make_shared<service::OutputVolumeService>(
+      "system_volume",
+      "/naoqi_driver/set_volume", "/naoqi_driver/get_volume", session_) );
+  registerService(
+    std::make_shared<service::TabletService>("tablet", "/naoqi_driver/tablet", session_) );
 }
 
 std::vector<std::string> Driver::getAvailableConverters()

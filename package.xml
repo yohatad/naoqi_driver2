@@ -26,6 +26,7 @@
   <depend>naoqi_libqicore</depend>
   <depend>robot_state_publisher</depend>
   <depend>rosbag2_cpp</depend>
+  <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <depend>tf2_ros</depend>
   <depend>boost</depend>

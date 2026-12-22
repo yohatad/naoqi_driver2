@@ -424,6 +424,39 @@ ros2 service call /send_audio_buffer naoqi_bridge_msgs/srv/SendAudioBuffer "{aud
 
 > **Note**: Audio data must be 16-bit stereo interleaved PCM.
 
+#### System volume
+
+Pepper's output volume (ALAudioDevice, 0-100 %), for everything it plays:
+its own voice, streamed audio and files. `set_audio_volume` above only
+changes ALAudioPlayer's files. The volume from before the first set is put
+back when the driver stops.
+
+```sh
+ros2 service call /naoqi_driver/set_volume naoqi_bridge_msgs/srv/SetFloat "{data: 70.0}"
+ros2 service call /naoqi_driver/get_volume naoqi_bridge_msgs/srv/GetFloat "{}"
+```
+
+### Tablet
+
+A web page on Pepper's tablet, hosted on the robot (for example
+`http://198.18.0.1/apps/<app>/`: the tablet reaches the head at
+198.18.0.1). The page shown at start is the `tablet_url` parameter
+(default `""`: none); it is hidden again when the driver stops.
+
+```sh
+ros2 service call /naoqi_driver/tablet/show_page naoqi_bridge_msgs/srv/SetString "{data: 'http://198.18.0.1/apps/<app>/'}"
+ros2 service call /naoqi_driver/tablet/show_page naoqi_bridge_msgs/srv/SetString "{data: ''}"  # hide
+```
+
+Messages for the page and its answers go through ALMemory:
+
+- each `std_msgs/String` on `/naoqi_driver/tablet/display` is raised as the
+  ALMemory event `Pepper4DEC/Tablet/Display`, which the page subscribes to;
+- the page raises `Pepper4DEC/Tablet/Answer` as `<sequence>:<answer>`, and
+  the driver publishes `<answer>` on `/naoqi_driver/tablet/answer`. It reads
+  the key every 100 ms: this libqi cannot decode the ALMemory subscriber
+  objects NAOqi 2.5 returns.
+
 ### Record sensor data
 
 The driver can record every enabled sensor into a rosbag2 bag, under the same

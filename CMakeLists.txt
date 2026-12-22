@@ -34,6 +34,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(OpenCV REQUIRED)
 find_package(Boost QUIET COMPONENTS chrono program_options regex system thread random)
@@ -84,6 +85,8 @@ set(
   src/services/set_language.cpp
   src/services/get_language.cpp
   src/services/odom_reset.cpp
+  src/services/output_volume.cpp
+  src/services/tablet.cpp
   src/services/trigger.cpp
   )
 
@@ -171,6 +174,7 @@ ament_target_dependencies(naoqi_driver
   tf2_geometry_msgs
   tf2_msgs
   tf2_ros
+  std_msgs
   std_srvs
   OpenCV
   Boost
@@ -265,6 +269,9 @@ naoqi_driver_add_test(test_animation)
   naoqi_driver_add_test(test_clock_offset)
   naoqi_driver_add_test(test_recording)
   naoqi_driver_add_test(test_imu)
+  naoqi_driver_add_test(test_output_volume)
+  naoqi_driver_add_test(test_tablet)
+  ament_target_dependencies(test_tablet std_msgs)
   ament_target_dependencies(test_recording rosbag2_cpp std_srvs)
 
   find_package(ament_cmake_pytest REQUIRED)

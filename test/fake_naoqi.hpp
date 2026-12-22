@@ -125,6 +125,13 @@ public:
 
   std::string getData(const std::string & key)
   {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto it = inserted_.find(key);
+      if (it != inserted_.end() && it->second.kind() == qi::TypeKind_String) {
+        return it->second.toString();
+      }
+    }
     if (key == "RobotConfig/Body/Type") {
       return "juliette";
     }
@@ -168,6 +175,16 @@ public:
     log_.add("insertData(" + key + ")");
   }
 
+  /** Stores value under key, as NAOqi does, and logs the event. */
+  void raiseEvent(const std::string & key, const qi::AnyValue & value)
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      inserted_[key] = value;
+    }
+    log_.add("raiseEvent(" + key + ")");
+  }
+
   /** Makes insertData throw, as calls do when NAOqi is unreachable. Not a NAOqi member. */
   std::atomic<bool> fail_inserts{false};
 
@@ -202,6 +219,46 @@ private:
   std::vector<std::pair<std::string, boost::shared_ptr<FakeMemorySubscriber>>> subscribers_;
   std::map<std::string, qi::AnyValue> inserted_;
   std::vector<std::string> data_names_;
+};
+
+/** ALTabletService's web view, its calls logged. */
+class FakeTablet
+{
+public:
+  explicit FakeTablet(CallLog & log)
+  : log_(log) {}
+  bool showWebview(const std::string & url)
+  {
+    log_.add("ALTabletService.showWebview(" + url + ")");
+    return true;
+  }
+  bool hideWebview()
+  {
+    log_.add("ALTabletService.hideWebview()");
+    return true;
+  }
+
+private:
+  CallLog & log_;
+};
+
+/** ALAudioDevice's output volume (0-100 %), its sets logged. */
+class FakeAudioDevice
+{
+public:
+  explicit FakeAudioDevice(CallLog & log)
+  : log_(log) {}
+  int getOutputVolume() {return volume.load();}
+  void setOutputVolume(int value)
+  {
+    volume = value;
+    log_.add("ALAudioDevice.setOutputVolume(" + std::to_string(value) + ")");
+  }
+
+  std::atomic<int> volume{70};
+
+private:
+  CallLog & log_;
 };
 
 class FakeDialog
@@ -478,7 +535,8 @@ private:
 }  // namespace naoqi_test
 
 QI_REGISTER_OBJECT(naoqi_test::FakeMemorySubscriber, signal);
-QI_REGISTER_OBJECT(naoqi_test::FakeMemory, getData, getDataListName, subscriber, insertData);
+QI_REGISTER_OBJECT(
+  naoqi_test::FakeMemory, getData, getDataListName, subscriber, insertData, raiseEvent);
 QI_REGISTER_OBJECT(
   naoqi_test::FakeDialog, getLanguage, loadTopicContent, activateTopic, deactivateTopic,
   unloadTopic, subscribe, setFocus);
@@ -489,6 +547,8 @@ QI_REGISTER_OBJECT(
   changeAngles, angleInterpolation, angleInterpolationBezier, getRobotPosition,
   getRobotVelocity);
 QI_REGISTER_OBJECT(naoqi_test::FakeTextToSpeech, say, stopAll);
+QI_REGISTER_OBJECT(naoqi_test::FakeAudioDevice, getOutputVolume, setOutputVolume);
+QI_REGISTER_OBJECT(naoqi_test::FakeTablet, showWebview, hideWebview);
 QI_REGISTER_OBJECT(naoqi_test::FakeAnimatedSpeech, say);
 QI_REGISTER_OBJECT(naoqi_test::FakeStoppable, stopAll);
 QI_REGISTER_OBJECT(naoqi_test::FakeLeds, fadeRGB, off);
@@ -520,6 +580,9 @@ public:
       "ALAudioPlayer", boost::make_shared<FakeStoppable>(log, "ALAudioPlayer")).value();
     session->registerService("ALLeds", leds).value();
     session->registerService("ALAnimationPlayer", animation_player).value();
+    session->registerService("ALAudioDevice", audio_device).value();
+    session->registerService(
+      "ALTabletService", boost::make_shared<FakeTablet>(log)).value();
     session->registerService(
       "ALBehaviorManager",
       boost::make_shared<FakeBehaviorManager>(log, animation_player)).value();
@@ -538,6 +601,7 @@ public:
     kept->push_back(memory);
     kept->push_back(animation_player);
     kept->push_back(leds);
+    kept->push_back(audio_device);
   }
 
   FakeNaoqi(const FakeNaoqi &) = delete;
@@ -549,6 +613,7 @@ public:
   boost::shared_ptr<FakeAnimationPlayer> animation_player =
     boost::make_shared<FakeAnimationPlayer>(log);
   boost::shared_ptr<FakeLeds> leds = boost::make_shared<FakeLeds>(log);
+  boost::shared_ptr<FakeAudioDevice> audio_device = boost::make_shared<FakeAudioDevice>(log);
   qi::SessionPtr session;
 };
 
